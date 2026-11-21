@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { stuck, retryStuck, isRetryableFailure, sweepLibraryTemps, originalOf, pidOf } from '../engine.mjs';
+import { stuck, retryStuck, isRetryableFailure, sweepLibraryTemps, originalOf, pidOf, enqueue } from '../engine.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = fs.readFileSync(path.join(HERE, '..', 'engine.mjs'), 'utf8').split('\r\n').join('\n');
@@ -89,6 +89,32 @@ test('the queue does not quietly retry a kept file, but --judged still can', () 
   const judged = retryStuck(db, { includeJudged: true });
   assert.equal(judged.jobs, 1, 'the kept file must be reachable from --judged');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM optimize_jobs WHERE state = \'queued\'').get().n, 2);
+});
+
+test('a kept file is not queued again by the unattended loop', () => {
+  // The Godfather: 28.6 Mbps h264 with TrueHD, graded 94.35 every single time.
+  const db = freshDb();
+  for (const c of ['old_summary TEXT', 'new_summary TEXT', 'created_at INTEGER']) {
+    try { db.exec('ALTER TABLE optimize_jobs ADD COLUMN ' + c); } catch { /* the engine added it */ }
+  }
+  db.prepare(`INSERT INTO media_info (file_kind, file_id, path, size, mtime, duration, container, vcodec,
+                width, height, pix_fmt, hdr, vkbps, acodec, achannels, akbps, audio_json, probed_at)
+              VALUES ('movie', 1, 'X:\\\\Film (1972).mkv', 49048423432, 1, 10500, 'matroska,webm', 'h264',
+                1920, 1080, 'yuv420p', 0, 28600, 'truehd', 8, 4000, ?, 1)`)
+    .run(JSON.stringify([{ i: 0, codec: 'truehd', ch: 8, kbps: 4000, lang: 'eng' }]));
+
+  const first = enqueue(db, 'movie', 1);
+  assert.ok(first.jobId, 'a big h264 film should be worth queueing: ' + first.error);
+  db.prepare("UPDATE optimize_jobs SET state = 'kept', error = 'kept the original: VMAF 94.35 is below the 95 pass mark' WHERE id = ?")
+    .run(first.jobId);
+
+  const again = enqueue(db, 'movie', 1);
+  assert.equal(again.jobId, undefined, 'the same film must not go round again');
+  assert.match(again.error, /already judged/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM optimize_jobs').get().n, 1);
+
+  // The owner asking is different from the loop deciding.
+  assert.ok(enqueue(db, 'movie', 1, { force: true }).jobId, 'force must still get through');
 });
 
 test('a quality rejection is never treated as worth retrying on its own', () => {

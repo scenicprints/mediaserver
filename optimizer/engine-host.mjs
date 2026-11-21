@@ -332,6 +332,12 @@ export async function startEngine({ root, port = 8097 } = {}) {
         if (await someoneWatching() === true) engine.worker.stop = true;
       }, 20000);
       try { await engine.runQueue(db, { log, ...policy }); } finally { clearInterval(watcher); }
+
+      // This loop only ends when the queue runs dry, and with a backlog that is
+      // weeks away. The probe above therefore ran once per start-up, and a film
+      // added afterwards was never read, so it never got its compatible track
+      // and went on transcoding for everyone. Look again between batches.
+      await engine.runProbeScan(db, { log });
     }
   }
 

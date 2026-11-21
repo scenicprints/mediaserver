@@ -1164,9 +1164,18 @@ export function enqueue(db, kind, fileId, { allow4kVideo = false, allowHdrVideo 
   // A file that already failed is not retried automatically. Without this the
   // unattended loop would spend forever re-encoding the same broken file, and a
   // 75 GB retry loop is expensive. `force` is how the owner asks for a retry.
+  //
+  // 'kept' belongs in that list too. A re-encode the quality gate turned down
+  // will be turned down again — same file, same settings, same score — and
+  // leaving it out is how The Godfather was encoded 1,709 times in seven weeks
+  // while the two storage slots it and one other film held never moved on.
   if (!force) {
-    const prior = db.prepare("SELECT id, error FROM optimize_jobs WHERE file_kind = ? AND file_id = ? AND state IN ('failed','skipped') ORDER BY id DESC LIMIT 1").get(kind, fileId);
-    if (prior) return { error: 'previously failed — not retried automatically' };
+    const prior = db.prepare("SELECT id, state, error FROM optimize_jobs WHERE file_kind = ? AND file_id = ? AND state IN ('failed','skipped','kept') ORDER BY id DESC LIMIT 1").get(kind, fileId);
+    if (prior) {
+      return { error: prior.state === 'kept'
+        ? 'already judged — the original was kept, not retried automatically'
+        : 'previously failed — not retried automatically' };
+    }
   }
   const r = db.prepare(`INSERT INTO optimize_jobs (file_kind, file_id, profile, state, path, old_size, old_summary, reason, created_at)
                         VALUES (?,?,?,'queued',?,?,?,?,?)`)
