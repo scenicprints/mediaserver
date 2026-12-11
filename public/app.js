@@ -150,10 +150,23 @@ function hideAuth() { const el = document.getElementById('auth'); if (el) el.cla
 // The Android TV WebView loads the UI with ?tv=1 (persisted after first load).
 // In TV mode we drop browser-isms: the fullscreen button (a TV is always
 // fullscreen) and the mouse cursor.
-const TV_MODE = new URLSearchParams(location.search).has('tv') || localStorage.getItem('tvMode') === '1';
+// `?tv=0` is the way OUT, and it has to exist: the flag is remembered per
+// browser, `has('tv')` was true for ?tv=0 as well, and nothing ever cleared it
+// — so one visit to ?tv=1 on a desktop browser left it in TV mode permanently,
+// with the cursor hidden and no fullscreen button. There was no URL that
+// undid it.
+const TV_PARAM = new URLSearchParams(location.search).get('tv');
+const TV_OFF = TV_PARAM === '0' || TV_PARAM === 'off' || TV_PARAM === 'false';
+if (TV_OFF) localStorage.removeItem('tvMode');
+const TV_MODE = !TV_OFF && (TV_PARAM !== null || localStorage.getItem('tvMode') === '1');
 if (TV_MODE) {
   localStorage.setItem('tvMode', '1');
   document.body.classList.add('tv-mode');
+  // A remote never moves a pointer. A mousemove therefore means somebody is at
+  // a desk — with a remembered flag, or on a TV whose remote has a pointer —
+  // and the cursor and the fullscreen button come back (style.css keys both off
+  // `has-mouse`). Cheaper and kinder than making them find ?tv=0.
+  addEventListener('mousemove', () => document.body.classList.add('has-mouse'), { once: true, passive: true });
   // TV WebViews (TCL etc.) drop frames on smooth scrolling — instant jumps feel
   // snappier and are what tvOS-style focus engines do anyway. focus.js passes
   // behavior:'auto', which resolves to whatever these computed styles say.
@@ -2694,9 +2707,28 @@ function openPlayer(ctx) {
     // chapters — common in .mkv rips).
     const chaps = (info && info.chapters) || [];
     // Chapters win when present; otherwise use the fingerprinted intro range.
-    introCh = chaps.find((c) => /\b(intro|opening|op|main title|titles?)\b/i.test(c.title))
+    //
+    // A chapter whose title says "credits" is only the END credits if it sits in
+    // the back half of the file. Rips very commonly name the opening titles
+    // "Opening Credits", and this used to take the FIRST title that matched —
+    // so that chapter became the credits range, starting at zero. Two bugs came
+    // out of that one line: Skip Credits was on screen from the first frame of
+    // the episode and never went away (the rule below is `t >= start`, with no
+    // end to it), and pressing it ran ctx.onEnded(), which IS the next episode.
+    // An opening-credits chapter is an intro, so it's offered as one instead.
+    const INTRO_RE = /\b(intro|opening|op|main title|titles?)\b/i;
+    const CREDITS_RE = /\b(credits?|ending|outro|ed|end ?card)\b/i;
+    const vdur = (info && info.duration) || 0;
+    const creditsish = chaps.filter((c) => CREDITS_RE.test(c.title));
+    // The LAST one that starts in the back half: an episode's end credits. With
+    // no duration to judge by we take none, and fall back to the bounded tail
+    // window in updateSkipButtons, which can't strand the button.
+    creditsCh = vdur ? [...creditsish].reverse().find((c) => c.start > vdur * 0.5) || null : null;
+    // Credits-ish right at the front (first 15%, or three minutes) = the opening
+    // titles. Anything in between is neither, and is left alone.
+    const openCredits = creditsish.find((c) => c.start <= Math.min(180, vdur ? vdur * 0.15 : 180));
+    introCh = chaps.find((c) => INTRO_RE.test(c.title)) || openCredits
       || (info && info.intro && info.intro.end > info.intro.start ? info.intro : null);
-    creditsCh = chaps.find((c) => /\b(credits?|ending|outro|ed|end ?card)\b/i.test(c.title)) || null;
     introSkipped = false; // fresh file → its Skip Intro is available again
     base = 0;
     if (play.mode === 'transcode') {
@@ -2893,7 +2925,12 @@ function openPlayer(ctx) {
     if (introCh && !introSkipped) showIntro = t >= introCh.start && t < introCh.end;
     // Credits: a named chapter, or — only for an episode that has a next one — the
     // tail window, which is itself bounded so it can't linger.
-    if (creditsCh) showCredits = t >= creditsCh.start;
+    // The chapter branch is bounded two ways now, because this button advances to
+    // the next episode and a wrong one on screen is a trap: it can only show
+    // inside the chapter, and never in the first half of a file whatever the
+    // chapter says (loadFile already refuses a front-half credits chapter; this
+    // holds even if a file arrives with no duration for it to judge by).
+    if (creditsCh) showCredits = t >= creditsCh.start && t < (creditsCh.end || Infinity) && (!d || creditsCh.start > d * 0.5);
     else if (isEpisode && ctx.onEnded && d) showCredits = t >= d - 45 && t < d - 1;
     const introWas = !skipIntro.classList.contains('hidden');
     const creditsWas = !skipCredits.classList.contains('hidden');

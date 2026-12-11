@@ -190,8 +190,30 @@ filters, instant scrolling, 12-card rows, per-row layout+paint containment); nat
 ---
 
 ## ✅ Done
-- **The top bar and the A-Z rail, on a real Google TV (built 2026-12-10, NOT pushed —
-  belongs in the next batch).** Reported from the couch: the section tabs weren't scaled
+- **Three things the owner hit straight after the TV batch (built 2026-12-10).**
+  (1) **No mouse on the desktop.** TV mode is remembered per browser
+  (`localStorage.tvMode`), `body.tv-mode` hides the cursor, `has('tv')` was true for
+  `?tv=0` as well, and nothing ever cleared the flag — so a single visit to `?tv=1` on a
+  desktop browser left it with no cursor and no fullscreen button for good, with no URL
+  that undid it. `?tv=0` now turns it off, and the real safety net is `has-mouse`: a TV
+  remote never moves a pointer, so the first `mousemove` gives the cursor and the
+  fullscreen button straight back. Nobody has to know the query parameter exists.
+  (2) **Skip Credits during the opening credits jumped to the next episode**, and
+  (3) **Skip Credits never went away** — one line, two symptoms. Rips name the opening
+  titles "Opening Credits", and the credits chapter was `chaps.find(CREDITS_RE)`: the
+  FIRST match, so that chapter became the credits range starting at zero. The display
+  rule is `t >= start` with no end, hence a button on screen for the whole episode, and
+  its click handler is `ctx.onEnded()`, which IS the next episode. Now the end credits are
+  the LAST credits-ish chapter that starts in the back half of the file; credits-ish inside
+  the first 15% (or three minutes) is the opening titles and is offered as **Skip Intro**,
+  which is what the owner was reaching for; anything in between is neither. With no
+  duration to judge by, no credits chapter is taken and the bounded tail window applies.
+  The display rule is bounded both by the chapter's own end and by the half-way mark,
+  because this button advances the episode and a wrong one is a trap. Checked against
+  seven chapter layouts (his, opening-only, plain Intro/Credits, anime OP/ED, no duration,
+  credits-ish dead centre, no chapters at all); 136/136 tests pass.
+- **The top bar and the A-Z rail, on a real Google TV (built and pushed to main
+  2026-12-10, sha ea67b0f).** Reported from the couch: the section tabs weren't scaled
   right and ran off the edge, and the alphabet down the side couldn't really be used.
   Both measured in the WebView's own geometry at 960x540, which is what a 1080p Google TV
   reports (density 2). (1) **The tab strip wanted 864px and had 472px**, because the
