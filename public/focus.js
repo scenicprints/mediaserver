@@ -81,6 +81,7 @@
       return ownRow ? ownRow.querySelector('.row-track .card') : null;
     }
     const inNav = !!current.closest('.nav');
+    const inRail = !!current.closest('.az-rail');
     const grp = horizontal ? current.closest(HGROUP) : null;
     let best = null, bestScore = Infinity;
     const vert = [];
@@ -91,6 +92,15 @@
       const elNav = !!el.closest('.nav');
       if (inNav) { if (dir === 'down' ? elNav : !elNav) continue; }
       else if (elNav) continue;
+      // The A-Z rail is a zone of its own too. Nothing may drift into it by
+      // score: it's a `position: fixed` strip down the right edge, so there is
+      // always a letter just below wherever you are, and from the last row of
+      // the library grid Down used to leave the grid and land on a letter —
+      // off the picture, on a TV that crops its edges. You go in with Right
+      // from a grid card and come out with Left; both rules are at the end of
+      // this function.
+      const elRail = !!el.closest('.az-rail');
+      if (inRail !== elRail) continue;
       if (grp && !inNav && el.closest(HGROUP) !== grp) continue;   // keep horizontal in-row
       const r = rectOf(el);
       const dx = r.left + r.width / 2 - cx;
@@ -112,7 +122,12 @@
         // is scaled up, so two items in the same row can have centres tens of
         // pixels apart — which is what made Down walk sideways along the row
         // you were already in instead of leaving it.
-        const step = Math.max(24, cur.height * 0.5);
+        // The A-Z rail is the one column where that 24px floor is bigger than
+        // the pitch between two items: its letters sit 16px apart, so a 24px
+        // floor skipped every other one (Q → S → U) and the rail could not be
+        // walked letter by letter. Inside the rail, the letter's own height is
+        // the step.
+        const step = inRail ? 2 : Math.max(24, cur.height * 0.5);
         if (dir === 'down' ? r.top <= cur.top + step : r.top >= cur.top - step) continue;
         vert.push({ el, r });
       }
@@ -173,6 +188,46 @@
         if (firstCard) return firstCard;
       }
     }
+    // Into and out of the A-Z rail. The rail is fixed to the right edge of the
+    // screen, so "the letter beside you" means the one nearest your own
+    // vertical centre, not the one nearest in the document — and coming back
+    // out lands you level with the letter you were on, on the right-hand side
+    // of the grid you left from. Without these two rules the rail was
+    // unreachable by remote: `.az` has no horizontal group, so the in-row rule
+    // above dropped every letter before it could ever be the best candidate.
+    if (horizontal && !best) {
+      const rail = document.querySelector('.az-rail');
+      if (dir === 'right' && !inRail && rail && current.closest('.lib-grid')) {
+        let near = null, nearD = Infinity;
+        for (const el of rail.querySelectorAll('.az')) {
+          if (!isVisible(el)) continue;
+          const r = rectOf(el);
+          const d = Math.abs(r.top + r.height / 2 - cy);
+          if (d < nearD) { nearD = d; near = el; }
+        }
+        if (near) return near;
+      }
+      if (dir === 'left' && inRail) {
+        // Group the grid's cards into rows (rounded, so sub-pixel drift inside
+        // one row doesn't split it), take the row level with the letter, then
+        // its right-most card.
+        const rows = new Map();
+        for (const el of root.querySelectorAll('.lib-grid .card')) {
+          if (!isVisible(el)) continue;
+          const r = rectOf(el);
+          const k = Math.round(r.top / 8) * 8;
+          if (!rows.has(k)) rows.set(k, []);
+          rows.get(k).push({ el, r });
+        }
+        let pickRow = null, pickD = Infinity;
+        for (const items of rows.values()) {
+          const r = items[0].r;
+          const d = Math.abs(r.top + r.height / 2 - cy);
+          if (d < pickD) { pickD = d; pickRow = items; }
+        }
+        if (pickRow) return pickRow.reduce((a, b) => (b.r.left > a.r.left ? b : a)).el;
+      }
+    }
     return best;
   }
 
@@ -185,6 +240,9 @@
     let best = null, key = Infinity;
     for (const el of candidates(root)) {
       if (el === current) continue;
+      // The rail is its own zone here too, or wrapping off the end of a row
+      // would drop focus onto a letter (see pick).
+      if (!!el.closest('.az-rail') !== !!current.closest('.az-rail')) continue;
       const r = rectOf(el);
       const ecy = r.top + r.height / 2;
       if (dir === 'right') {
@@ -254,7 +312,10 @@
       return; // first press only reveals the focus, like tvOS.
     }
     const inNav = !!current.closest('.nav');
-    const next = pick(dir, root) || ((!inNav && (dir === 'right' || dir === 'left')) ? wrap(dir, root) : null);
+    // No row-wrapping out of the A-Z rail: it's a single column at the edge of
+    // the screen, so Right has nowhere to go and Left is the way back (pick).
+    const inRail = !!current.closest('.az-rail');
+    const next = pick(dir, root) || ((!inNav && !inRail && (dir === 'right' || dir === 'left')) ? wrap(dir, root) : null);
     if (next) { setCurrent(next); return; }
     // Nothing above inside the content: Up goes UP A LEVEL, to the ribbon. It
     // used to do nothing at all, because arrows were forbidden from crossing

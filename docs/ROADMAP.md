@@ -190,6 +190,35 @@ filters, instant scrolling, 12-card rows, per-row layout+paint containment); nat
 ---
 
 ## ✅ Done
+- **The top bar and the A-Z rail, on a real Google TV (built 2026-12-10, NOT pushed —
+  belongs in the next batch).** Reported from the couch: the section tabs weren't scaled
+  right and ran off the edge, and the alphabet down the side couldn't really be used.
+  Both measured in the WebView's own geometry at 960x540, which is what a 1080p Google TV
+  reports (density 2). (1) **The tab strip wanted 864px and had 472px**, because the
+  wordmark, the search box and the settings icon were taking the width first and the tabs
+  at a fixed 17px took what was left — so Collections and Requests were off the picture and
+  the remote drove focus into tabs nobody could see. On a TV the wordmark now goes (the
+  launcher icon carries the name), search keeps only its placeholder's width and grows on
+  focus, and the tabs size off the canvas: `clamp(11px, 1.38vw, 19px)`. All seven tabs now
+  fit with no overflow at 854, 960, 1280 and 1920, settings still inside the title-safe
+  inset. `.nav-links` keeps its scroll as a backstop, not as the mechanism.
+  (2) **The A-Z rail sat `right: 4px`** — inside the ~5% a TV crops — so the whole strip
+  was focusable by remote and invisible on screen. It moves inside the same title-safe
+  inset as the bar (53px clear at 960), `.lib-scroll` gives back the room, and the letters
+  go to 13px at a 1.2 line height, which is the most that fits 27 of them inside the 486px
+  a 540px canvas leaves (13px/1.3 measured 510px and put the # and the Z back off the
+  picture). The focused letter is what reads at ten feet: it scales 1.6 and takes the accent.
+  (3) **The rail was unreachable anyway**, and leaked focus: `.az` has no horizontal group,
+  so the in-row rule in `focus.js` dropped every letter before it could be a candidate, and
+  Right from a grid card skipped it entirely — while Down from the LAST row of the grid
+  landed on a letter, which is focus vanishing off the picture. The rail is now a zone of
+  its own like the ribbon: in with Right from a grid card (the letter level with you), out
+  with Left (the right-most card of the row level with the letter), Right at the edge does
+  nothing, and nothing drifts in by score. Walking it also skipped every other letter — the
+  24px minimum vertical step is bigger than the rail's 16px pitch — so inside the rail the
+  letter's own height is the step. A letter jump is instant in TV mode instead of smooth.
+  Verified by driving real keydowns through `focus.js` over the markup `renderLibrary`
+  emits; 136/136 tests still pass. Not yet seen on the TV itself.
 - **Owner's tvOS batch (2026-10-05, pushed to main and TestFlight 2026-10-05; Dell Update applies server, web and Roku).** (1) **Wrong posters**:
   Lion (2016) and The Lion King (2019) wore the 1994 film's match, left over from the old
   matcher; a one-time re-check (`src/rematch.js`) moves a movie only when the current

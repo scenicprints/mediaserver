@@ -730,7 +730,11 @@ function renderLibrary() {
     scroll.appendChild(sec);
   }
   wrap.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { libraryKind = b.dataset.k; renderLibrary(); }));
-  wrap.querySelectorAll('.az').forEach((b) => b.addEventListener('click', () => { const t = document.getElementById('L-' + b.dataset.l); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+  // A letter jump is instant on a TV: the WebView drops frames animating a
+  // long scroll, and a remote press that takes a second to land reads as the
+  // rail not having worked. `scroll-padding-top` (112px in TV mode) keeps the
+  // letter's heading clear of the ribbon either way.
+  wrap.querySelectorAll('.az').forEach((b) => b.addEventListener('click', () => { const t = document.getElementById('L-' + b.dataset.l); if (t) t.scrollIntoView({ behavior: TV_MODE ? 'auto' : 'smooth', block: 'start' }); }));
 }
 
 // ---------- Collections tab ----------

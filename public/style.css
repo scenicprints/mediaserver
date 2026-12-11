@@ -919,27 +919,71 @@ body.tv-nav .card:hover { transform: none; }
    their own CSS width. The default 4vw edge (~51px @ 1280) sits INSIDE that crop
    (~64px @ 1280), so the rightmost settings icon (and the brand) get chopped
    clean off the screen: the "no settings button on Google TV" bug. So on any TV
-   (persistent tv-mode, set by ?tv=1) the bar sits inside a title-safe inset and
-   tightens its gaps/search so all seven tabs + search + settings still fit even
-   on a 1280px canvas. The tv-nav (actively driving by remote) block below then
-   layers on the enlarged 10-ft menu styling. */
+   (persistent tv-mode, set by ?tv=1) the bar sits inside a title-safe inset.
+   The tv-nav (actively driving by remote) block below then layers on the
+   enlarged 10-ft menu styling.
+
+   The inset alone was not enough, and the tabs ran off the edge on a real
+   Google TV. Measured in the WebView's own geometry: a Google TV reports a
+   960px canvas (1080p at density 2), and 960 less the two 5.5vw insets, the
+   MARQUEE wordmark, the search box and the settings icon leaves 472px for a
+   tab strip that wants 864 with all seven tabs at the old fixed 17px. So
+   Collections and Requests were off the picture entirely, and the remote drove
+   focus into tabs nobody could see. Three things make seven tabs fit at 960,
+   1280 and 1920 alike:
+     - the wordmark goes on a TV (the app's name is on the launcher icon, and
+       tvOS puts no wordmark in its own menu bar),
+     - search keeps only the width its placeholder needs, and grows on focus,
+     - the tabs size themselves off the canvas instead of a fixed 17px.
+   `.nav-links` still scrolls its overflow, but as a backstop now rather than
+   the mechanism: 625 of 672px used at 960 with every tab showing. */
 body.tv-mode .nav, body.tv-nav .nav {
   padding-left: max(var(--edge), 5.5vw); padding-right: max(var(--edge), 5.5vw);
-  gap: 16px;
+  gap: 12px;
 }
 body.tv-mode .nav-links, body.tv-nav .nav-links { gap: 2px; min-width: 0; }
 /* Never let a tab label wrap ("TV Shows" → two lines) — a wrapped tab doubles
    the bar's height. The strip scrolls its overflow instead (focus.js slides a
    clipped tab into view). */
-body.tv-mode .nav-link, body.tv-nav .nav-link { white-space: nowrap; }
-body.tv-mode .nav-search, body.tv-nav .nav-search { width: 150px; }
-body.tv-mode .nav-search:focus, body.tv-nav .nav-search:focus { width: 170px; }
-/* The brand and settings are the two edge-most items overscan would eat — never
-   let them shrink so their glyphs stay whole inside the safe inset. */
-body.tv-mode .brand, body.tv-nav .brand, body.tv-mode .icon-btn, body.tv-nav .icon-btn { flex-shrink: 0; }
+body.tv-mode .nav-link, body.tv-nav .nav-link {
+  white-space: nowrap;
+  font-size: clamp(11px, 1.38vw, 19px);
+  padding: 9px clamp(5px, 0.85vw, 13px);
+}
+/* The wordmark is the space the tabs need back. */
+body.tv-mode .brand, body.tv-nav .brand { display: none; }
+body.tv-mode .nav-search, body.tv-nav .nav-search { width: 100px; }
+body.tv-mode .nav-search:focus, body.tv-nav .nav-search:focus,
+body.tv-mode .nav-search.tv-focus, body.tv-nav .nav-search.tv-focus { width: 220px; }
+/* Settings is the edge-most item overscan would eat — never let it shrink, so
+   its glyph stays whole inside the safe inset. */
+body.tv-mode .icon-btn, body.tv-nav .icon-btn { flex-shrink: 0; }
 /* Actively driving by remote: grow the bar so it reads as a proper tvOS menu. */
 body.tv-nav .nav { padding-top: 20px; padding-bottom: 20px; }
-body.tv-nav .nav-link { font-size: 17px; padding: 9px 12px; }
+
+/* The A-Z rail, on a TV. `right: 4px` put all 27 letters inside the ~5% a TV
+   crops, so on Google TV the rail was focusable by the remote and invisible on
+   screen: you could land on a letter and watch nothing happen. It moves inside
+   the same title-safe inset as the bar, and `.lib-scroll` gives back the room
+   it now takes.
+
+   The type grows only two points, and the line height comes DOWN to pay for
+   it: a TV crops the top and bottom as well, so all 27 letters have to live
+   inside 486px of a 540px canvas (960x540 is what a 1080p Google TV reports),
+   which is 18px a letter and no more. At 13px/1.2 the strip measures 421px and
+   clears the crop by 59px top and bottom; 13px/1.3 measured 510px and put the
+   # and the Z back off the picture, which is the bug this is fixing. What
+   makes the rail readable at ten feet is therefore not the resting size but
+   the FOCUSED letter, which blows up and takes the accent. Getting into and
+   out of the rail with a remote is focus.js's job. */
+body.tv-mode .az-rail, body.tv-nav .az-rail { right: max(var(--edge), 5.5vw); }
+body.tv-mode .az, body.tv-nav .az { font-size: 13px; padding: 0 10px; line-height: 1.2; }
+body.tv-mode .az.tv-focus, body.tv-nav .az.tv-focus {
+  color: var(--on-dark); background: rgba(222, 95, 16, 0.16); transform: scale(1.6);
+}
+body.tv-mode .lib-scroll, body.tv-nav .lib-scroll {
+  padding-right: calc(max(var(--edge), 5.5vw) + 34px);
+}
 
 /* ---------- Responsive ---------- */
 @media (max-width: 820px) {
